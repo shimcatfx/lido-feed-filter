@@ -1,0 +1,54 @@
+"""Фільтр XML-фіду lido.ua для імпорту в Prom.
+Завантажує фід, прибирає товари з виключених категорій і артикулів,
+зберігає результат у out/feed.xml. Якщо щось пішло не так - завершується з помилкою
+і старий файл не перезаписується."""
+import json, os, re, sys, urllib.request, xml.etree.ElementTree as ET, datetime
+
+cfg = json.load(open('config.json', encoding='utf-8'))
+url = os.environ.get('LIDO_URL') or (sys.argv[1] if len(sys.argv) > 1 else '')
+if not url:
+    sys.exit('LIDO_URL не задано')
+
+if url.startswith('http'):
+    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+    data = urllib.request.urlopen(req, timeout=300).read().decode('utf-8')
+else:
+    data = open(url, encoding='utf-8').read()
+
+if '<yml_catalog' not in data or '</yml_catalog>' not in data:
+    sys.exit('Файл неповний або не YML')
+
+# назви категорій -> id (щоб працювало, навіть якщо lido змінить id)
+cats = dict(re.findall(r'<category id="(\d+)"[^>]*>([^<]*)</category>', data))
+excl_cat = set(cfg['exclude_category_ids'])
+names = set(n.strip().lower() for n in cfg['exclude_category_names'])
+excl_cat |= {cid for cid, n in cats.items() if n.strip().lower() in names}
+excl_sku = set(s.strip() for s in cfg['exclude_skus'])
+
+kept = removed = 0
+def offer_sub(m):
+    global kept, removed
+    block = m.group(0)
+    cid = re.search(r'<categoryId>(\d+)</categoryId>', block)
+    sku = re.search(r'<vendorCode>(.*?)</vendorCode>', block, re.S)
+    if (cid and cid.group(1) in excl_cat) or (sku and sku.group(1).strip() in excl_sku):
+        removed += 1
+        return ''
+    kept += 1
+    return block
+
+out = re.sub(r'<offer\b.*?</offer>\s*', offer_sub, data, flags=re.S)
+out = re.sub(r'\s*<category id="(\d+)"[^>]*>[^<]*</category>',
+             lambda m: '' if m.group(1) in excl_cat else m.group(0), out)
+
+ET.fromstring(out.encode('utf-8'))  # перевірка, що XML коректний
+if kept < cfg['min_offers']:
+    sys.exit(f'Підозріло мало товарів: {kept} (мінімум {cfg["min_offers"]})')
+
+os.makedirs('out', exist_ok=True)
+open('out/feed.xml', 'w', encoding='utf-8').write(out)
+now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+open('out/status.md', 'w', encoding='utf-8').write(
+    f'# Статус фіду\n\nОновлено: {now}\n\nТоварів у фіді: {kept}\n\nВиключено: {removed}\n\n'
+    f'Виключені категорії (id): {", ".join(sorted(excl_cat))}\n')
+print(f'OK: залишено {kept}, виключено {removed}, категорії {sorted(excl_cat)}')
