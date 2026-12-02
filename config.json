@@ -1,6 +1,13 @@
 {
-  "exclude_category_ids": ["328", "329"],
-  "exclude_category_names": ["Навушники", "Bluetooth колонки"],
+  "exclude_category_ids": [
+    "328",
+    "329"
+  ],
+  "exclude_category_names": [
+    "Навушники",
+    "Bluetooth колонки"
+  ],
   "exclude_skus": [],
-  "min_offers": 5000
+  "min_offers": 5000,
+  "strip_old_price": true
 }

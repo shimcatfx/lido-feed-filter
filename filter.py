@@ -1,5 +1,6 @@
 """Фільтр XML-фіду lido.ua для імпорту в Prom.
-Завантажує фід, прибирає товари з виключених категорій і артикулів,
+Завантажує фід, прибирає товари з виключених категорій і артикулів
+та теги <old_price> (Prom робить з них знижки),
 зберігає результат у out/feed.xml. Якщо щось пішло не так - завершується з помилкою
 і старий файл не перезаписується."""
 import json, os, re, sys, urllib.request, xml.etree.ElementTree as ET, datetime
@@ -41,6 +42,11 @@ out = re.sub(r'<offer\b.*?</offer>\s*', offer_sub, data, flags=re.S)
 out = re.sub(r'\s*<category id="(\d+)"[^>]*>[^<]*</category>',
              lambda m: '' if m.group(1) in excl_cat else m.group(0), out)
 
+# <old_price> Prom перетворює на знижку і віднімає її від ціни - прибираємо
+old_removed = 0
+if cfg.get('strip_old_price', True):
+    out, old_removed = re.subn(r'\s*<old_price>[^<]*</old_price>', '', out)
+
 ET.fromstring(out.encode('utf-8'))  # перевірка, що XML коректний
 if kept < cfg['min_offers']:
     sys.exit(f'Підозріло мало товарів: {kept} (мінімум {cfg["min_offers"]})')
@@ -50,5 +56,6 @@ open('out/feed.xml', 'w', encoding='utf-8').write(out)
 now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
 open('out/status.md', 'w', encoding='utf-8').write(
     f'# Статус фіду\n\nОновлено: {now}\n\nТоварів у фіді: {kept}\n\nВиключено: {removed}\n\n'
-    f'Виключені категорії (id): {", ".join(sorted(excl_cat))}\n')
-print(f'OK: залишено {kept}, виключено {removed}, категорії {sorted(excl_cat)}')
+    f'Виключені категорії (id): {", ".join(sorted(excl_cat))}\n\n'
+    f'Прибрано тегів old_price: {old_removed}\n')
+print(f'OK: залишено {kept}, виключено {removed}, old_price прибрано {old_removed}, категорії {sorted(excl_cat)}')
