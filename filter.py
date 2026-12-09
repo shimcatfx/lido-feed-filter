@@ -2,6 +2,7 @@
 Завантажує фід, прибирає товари з виключених категорій і артикулів
 та теги <old_price> (Prom робить з них знижки),
 товарам в наявності (available="true") додає in_stock="true" - на Prom це «Готово до відправки»,
+тимчасово знімає з наявності артикули з temp_unavailable (до вказаної дати включно, за Києвом),
 зберігає результат у out/feed.xml. Якщо щось пішло не так - завершується з помилкою
 і старий файл не перезаписується."""
 import json, os, re, sys, urllib.request, xml.etree.ElementTree as ET, datetime
@@ -27,8 +28,29 @@ names = set(n.strip().lower() for n in cfg['exclude_category_names'])
 excl_cat |= {cid for cid, n in cats.items() if n.strip().lower() in names}
 excl_sku = set(s.strip() for s in cfg['exclude_skus'])
 
+# тимчасово «немає в наявності»: {"артикул": "РРРР-ММ-ДД"} - до цієї дати включно (Київ),
+# після неї правило саме перестає діяти, товар повертається з наявністю від lido
+try:
+    from zoneinfo import ZoneInfo
+    today = datetime.datetime.now(ZoneInfo('Europe/Kyiv')).date().isoformat()
+except Exception:
+    today = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=2)).date().isoformat()
+temp_off = {k.strip(): v for k, v in cfg.get('temp_unavailable', {}).items() if today <= v}
+
 ready = cfg.get('ready_to_ship', True)
-kept = removed = ready_cnt = 0
+kept = removed = ready_cnt = off_cnt = 0
+
+def mark_off(block):
+    """available="false", без in_stock (Prom: «Немає в наявності»)."""
+    global off_cnt
+    head = re.match(r'<offer\b[^>]*>', block).group(0)
+    new = re.sub(r'\s+in_stock="[^"]*"', '', head)
+    if re.search(r'\bavailable="', new):
+        new = re.sub(r'\bavailable="[^"]*"', 'available="false"', new)
+    else:
+        new = new[:-1].rstrip() + ' available="false">'
+    off_cnt += 1
+    return new + block[len(head):]
 
 def mark_ready(block):
     """available="true" -> додаємо in_stock="true" (Prom: «Готово до відправки»)."""
@@ -52,6 +74,8 @@ def offer_sub(m):
         removed += 1
         return ''
     kept += 1
+    if sku and sku.group(1).strip() in temp_off:
+        return mark_off(block)
     return mark_ready(block) if ready else block
 
 out = re.sub(r'<offer\b.*?</offer>\s*', offer_sub, data, flags=re.S)
@@ -74,5 +98,7 @@ open('out/status.md', 'w', encoding='utf-8').write(
     f'# Статус фіду\n\nОновлено: {now}\n\nТоварів у фіді: {kept}\n\nВиключено: {removed}\n\n'
     f'Виключені категорії (id): {", ".join(sorted(excl_cat))}\n\n'
     f'Прибрано тегів old_price: {old_removed}\n\n'
-    f'«Готово до відправки» (in_stock="true"): {ready_cnt}\n')
-print(f'OK: залишено {kept}, виключено {removed}, old_price прибрано {old_removed}, готово до відправки {ready_cnt}, категорії {sorted(excl_cat)}')
+    f'«Готово до відправки» (in_stock="true"): {ready_cnt}\n\n'
+    f'Тимчасово немає в наявності: {off_cnt} '
+    f'({", ".join(f"{k} до {v}" for k, v in sorted(temp_off.items())) or "-"})\n')
+print(f'OK: залишено {kept}, виключено {removed}, old_price прибрано {old_removed}, готово до відправки {ready_cnt}, тимчасово немає {off_cnt}, категорії {sorted(excl_cat)}')
