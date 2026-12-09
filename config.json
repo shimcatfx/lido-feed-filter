@@ -9,5 +9,8 @@
   ],
   "exclude_skus": [],
   "min_offers": 5000,
-  "strip_old_price": true
+  "strip_old_price": true,
+  "temp_unavailable": {
+    "K607": "2026-12-10"
+  }
 }
