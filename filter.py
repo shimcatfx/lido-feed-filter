@@ -41,7 +41,8 @@ ready = cfg.get('ready_to_ship', True)
 kept = removed = ready_cnt = off_cnt = 0
 
 def mark_off(block):
-    """available="false", без in_stock (Prom: «Немає в наявності»)."""
+    """available="false" без in_stock, і так само дочірні теги <available>false</available>
+    та <stock_quantity>0</stock_quantity>: lido дублює наявність тегом, а Prom бере ОСТАННЄ значення."""
     global off_cnt
     head = re.match(r'<offer\b[^>]*>', block).group(0)
     new = re.sub(r'\s+in_stock="[^"]*"', '', head)
@@ -49,8 +50,11 @@ def mark_off(block):
         new = re.sub(r'\bavailable="[^"]*"', 'available="false"', new)
     else:
         new = new[:-1].rstrip() + ' available="false">'
+    body = block[len(head):]
+    body = re.sub(r'<available>[^<]*</available>', '<available>false</available>', body)
+    body = re.sub(r'<stock_quantity>[^<]*</stock_quantity>', '<stock_quantity>0</stock_quantity>', body)
     off_cnt += 1
-    return new + block[len(head):]
+    return new + body
 
 def mark_ready(block):
     """available="true" -> додаємо in_stock="true" (Prom: «Готово до відправки»)."""
