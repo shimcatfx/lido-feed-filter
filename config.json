@@ -12,5 +12,6 @@
   "strip_old_price": true,
   "temp_unavailable": {
     "K607": "2026-12-10"
-  }
+  },
+  "per_piece_packs": true
 }
