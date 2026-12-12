@@ -3,6 +3,8 @@
 та теги <old_price> (Prom робить з них знижки),
 товарам в наявності (available="true") додає in_stock="true" - на Prom це «Готово до відправки»,
 тимчасово знімає з наявності артикули з temp_unavailable (до вказаної дати включно, за Києвом),
+товари, що продаються упаковкою (minimum_order_quantity > 1), переводить на ціну за 1 шт
+(lido множить ціну на розмір упаковки, а залишок ділить на нього: 114 грн / 3,33 блоку замість 19 грн / 20 шт),
 зберігає результат у out/feed.xml. Якщо щось пішло не так - завершується з помилкою
 і старий файл не перезаписується."""
 import json, os, re, sys, urllib.request, xml.etree.ElementTree as ET, datetime
@@ -38,7 +40,29 @@ except Exception:
 temp_off = {k.strip(): v for k, v in cfg.get('temp_unavailable', {}).items() if today <= v}
 
 ready = cfg.get('ready_to_ship', True)
-kept = removed = ready_cnt = off_cnt = 0
+per_piece = cfg.get('per_piece_packs', False)
+kept = removed = ready_cnt = off_cnt = piece_cnt = 0
+
+def to_per_piece(block):
+    """minimum_order_quantity = N > 1: ціна / N (ціна за 1 шт, як у кабінеті lido), залишок * N (у штуках).
+    Тег minimum_order_quantity лишається - Prom показує його як мінімальне замовлення."""
+    global piece_cnt
+    mo = re.search(r'<minimum_order_quantity>\s*([\d.,]+)\s*</minimum_order_quantity>', block)
+    if not mo:
+        return block
+    n = float(mo.group(1).replace(',', '.'))
+    if n <= 1:
+        return block
+    pm = re.search(r'<price>\s*([\d.,]+)\s*</price>', block)
+    if not pm:
+        return block
+    price = float(pm.group(1).replace(',', '.')) / n
+    block = block[:pm.start()] + f'<price>{price:.2f}</price>' + block[pm.end():]
+    block = re.sub(r'<stock_quantity>\s*([\d.,]+)\s*</stock_quantity>',
+                   lambda m: f'<stock_quantity>{round(float(m.group(1).replace(",", ".")) * n)}</stock_quantity>',
+                   block)
+    piece_cnt += 1
+    return block
 
 def mark_off(block):
     """available="false" без in_stock, і так само дочірні теги <available>false</available>
@@ -78,6 +102,8 @@ def offer_sub(m):
         removed += 1
         return ''
     kept += 1
+    if per_piece:
+        block = to_per_piece(block)
     if sku and sku.group(1).strip() in temp_off:
         return mark_off(block)
     return mark_ready(block) if ready else block
@@ -103,6 +129,7 @@ open('out/status.md', 'w', encoding='utf-8').write(
     f'Виключені категорії (id): {", ".join(sorted(excl_cat))}\n\n'
     f'Прибрано тегів old_price: {old_removed}\n\n'
     f'«Готово до відправки» (in_stock="true"): {ready_cnt}\n\n'
+    f'Ціна за 1 шт замість упаковки (minimum_order_quantity > 1): {piece_cnt}\n\n'
     f'Тимчасово немає в наявності: {off_cnt} '
     f'({", ".join(f"{k} до {v}" for k, v in sorted(temp_off.items())) or "-"})\n')
-print(f'OK: залишено {kept}, виключено {removed}, old_price прибрано {old_removed}, готово до відправки {ready_cnt}, тимчасово немає {off_cnt}, категорії {sorted(excl_cat)}')
+print(f'OK: залишено {kept}, виключено {removed}, old_price прибрано {old_removed}, готово до відправки {ready_cnt}, тимчасово немає {off_cnt}, ціна за 1 шт {piece_cnt}, категорії {sorted(excl_cat)}')
