@@ -45,7 +45,7 @@ kept = removed = ready_cnt = off_cnt = piece_cnt = 0
 
 def to_per_piece(block):
     """minimum_order_quantity = N > 1: ціна / N (ціна за 1 шт, як у кабінеті lido), залишок * N (у штуках).
-    Тег minimum_order_quantity лишається - Prom показує його як мінімальне замовлення."""
+    Тег minimum_order_quantity прибирається: lido продає ці товари поштучно."""
     global piece_cnt
     mo = re.search(r'<minimum_order_quantity>\s*([\d.,]+)\s*</minimum_order_quantity>', block)
     if not mo:
@@ -61,6 +61,8 @@ def to_per_piece(block):
     block = re.sub(r'<stock_quantity>\s*([\d.,]+)\s*</stock_quantity>',
                    lambda m: f'<stock_quantity>{round(float(m.group(1).replace(",", ".")) * n)}</stock_quantity>',
                    block)
+    # lido продає поштучно, мін. замовлення на Prom не потрібне - прибираємо тег
+    block = re.sub(r'\s*<minimum_order_quantity>[^<]*</minimum_order_quantity>', '', block)
     piece_cnt += 1
     return block
 
