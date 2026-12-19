@@ -23,6 +23,7 @@ jobs:
       - name: Filter feed
         env:
           LIDO_URL: ${{ secrets.LIDO_URL }}
+          LIDO_API_KEY: ${{ secrets.LIDO_API_KEY }}
         run: python filter.py
       - name: Publish to feed branch
         run: |
@@ -32,7 +33,7 @@ jobs:
           git checkout -q --orphan feed
           git rm -rq --cached .
           git clean -fdq
-          cp /tmp/out/feed.xml /tmp/out/status.md .
-          git add feed.xml status.md
+          cp /tmp/out/feed.xml /tmp/out/status.md /tmp/out/stock.json .
+          git add feed.xml status.md stock.json
           git commit -q -m "feed $(date -u +'%Y-%m-%d %H:%M')"
           git push -fq origin feed
